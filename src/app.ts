@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import type { Pool } from 'mysql2/promise';
 import { requestLogging, type LogWriter } from './middleware/requestLogging.js';
+import { mountDocs } from './lib/docs.js';
 import { openApi } from './lib/openapi.js';
 import { errorHandler } from './lib/errors.js';
 import { authRoutes } from './routes/auth.js';
@@ -23,6 +24,7 @@ export function createApp(db: Pool, jwtSecret: string, writeLog?: LogWriter) {
   });
 
   app.get('/openapi.json', (_req, res) => res.json(openApi));
+  mountDocs(app);
 
   app.use('/api/auth', authRoutes(db, jwtSecret));
   app.use('/api/products', productRoutes(db, jwtSecret));
