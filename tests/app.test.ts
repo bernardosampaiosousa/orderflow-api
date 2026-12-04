@@ -45,13 +45,26 @@ describe('HTTP API', () => {
     expect(res.status).toBe(400);
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledWith(expect.objectContaining({
-      requestId: res.headers['x-request-id'], method: 'POST', status: 401, aborted: false,
+      requestId: res.headers['x-request-id'], method: 'POST', status: 400, aborted: false,
       durationMs: expect.any(Number),
     }));
     const log = JSON.stringify(write.mock.calls);
     for (const secret of ['hidden-query', 'hidden-token', 'hidden-password', 'private@example.com']) {
       expect(log).not.toContain(secret);
     }
+  });
+
+  it('serves the documentation shell and a same-origin initializer', async () => {
+    const app = createApp(fakeDatabase(), SECRET);
+    const page = await request(app).get('/docs');
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('/docs/assets/swagger-ui-bundle.js');
+    expect(page.text).toContain('/docs/init.js');
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    const init = await request(app).get('/docs/init.js');
+    expect(init.status).toBe(200);
+    expect(init.text).toContain("url: '/openapi.json'");
+    expect(init.text).toContain('persistAuthorization: false');
   });
 
   it('returns an operational health response', async () => {
