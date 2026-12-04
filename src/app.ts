@@ -1,15 +1,18 @@
 import express from 'express';
 import helmet from 'helmet';
 import type { Pool } from 'mysql2/promise';
+import { requestLogging, type LogWriter } from './middleware/requestLogging.js';
+import { openApi } from './lib/openapi.js';
 import { errorHandler } from './lib/errors.js';
 import { authRoutes } from './routes/auth.js';
 import { productRoutes } from './routes/products.js';
 import { orderRoutes } from './routes/orders.js';
 
 // No listen() here; Supertest can exercise the routes directly.
-export function createApp(db: Pool, jwtSecret: string) {
+export function createApp(db: Pool, jwtSecret: string, writeLog?: LogWriter) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(requestLogging(writeLog));
   app.use(helmet());
   app.use(express.json({ limit: '32kb' }));
 
@@ -18,6 +21,8 @@ export function createApp(db: Pool, jwtSecret: string) {
     await db.query('SELECT 1');
     res.json({ status: 'ok' });
   });
+
+  app.get('/openapi.json', (_req, res) => res.json(openApi));
 
   app.use('/api/auth', authRoutes(db, jwtSecret));
   app.use('/api/products', productRoutes(db, jwtSecret));
