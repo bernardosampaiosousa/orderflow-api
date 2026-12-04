@@ -24,6 +24,49 @@ function fakeDatabase(): Pool {
 }
 
 describe('HTTP API', () => {
+  it('publishes the OpenAPI contract with checkout authentication and idempotency', async () => {
+    const res = await request(createApp(fakeDatabase(), SECRET)).get('/openapi.json');
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe('3.1.0');
+    const checkout = res.body.paths['/api/orders'].post;
+    expect(checkout.security).toEqual([{ bearerAuth: [] }]);
+    expect(checkout.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'Idempotency-Key', required: true }),
+    ]));
+    expect(Object.keys(res.body.paths)).toHaveLength(9);
+  });
+
+  it('correlates request logs without recording bodies, query strings or tokens', async () => {
+    const write = vi.fn();
+    const app = createApp(fakeDatabase(), SECRET, write);
+    const res = await request(app).post('/api/auth/login?private=hidden-query')
+      .set('Authorization', 'Bearer hidden-token')
+      .send({ email: 'private@example.com', password: 'hidden-password', unexpected: true });
+    expect(res.status).toBe(400);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: res.headers['x-request-id'], method: 'POST', status: 400, aborted: false,
+      durationMs: expect.any(Number),
+    }));
+    const log = JSON.stringify(write.mock.calls);
+    for (const secret of ['hidden-query', 'hidden-token', 'hidden-password', 'private@example.com']) {
+      expect(log).not.toContain(secret);
+    }
+  });
+
+  it('serves the documentation shell and a same-origin initializer', async () => {
+    const app = createApp(fakeDatabase(), SECRET);
+    const page = await request(app).get('/docs');
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('/docs/assets/swagger-ui-bundle.js');
+    expect(page.text).toContain('/docs/init.js');
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    const init = await request(app).get('/docs/init.js');
+    expect(init.status).toBe(200);
+    expect(init.text).toContain("url: '/openapi.json'");
+    expect(init.text).toContain('persistAuthorization: false');
+  });
+
   it('returns an operational health response', async () => {
     const res = await request(createApp(fakeDatabase(), SECRET)).get('/health');
     expect(res.status).toBe(200);

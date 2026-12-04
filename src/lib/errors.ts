@@ -27,6 +27,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _ne
     res.status(409).json({ error: { code: 'CONFLICT', message: 'A record with this value already exists' } });
     return;
   }
-  console.error('Unhandled API error', error);
+  // Do not log SQL statements, request bodies or driver error messages.
+  console.error(JSON.stringify({ event: 'unhandled_api_error', requestId: res.getHeader('X-Request-Id') }));
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
 };

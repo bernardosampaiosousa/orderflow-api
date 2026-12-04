@@ -39,3 +39,60 @@ jobs:
       - run: npm run test:integration
         env:
           TEST_MYSQL_URL: mysql://orderflow:ci-user-password@127.0.0.1:3306/orderflow_test
+
+  catalog-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: orderflow-ci
+      DB_PASSWORD: ci-catalog-password
+      MYSQL_ROOT_PASSWORD: ci-catalog-root-password
+      JWT_SECRET: ci-only-demo-secret-never-use-in-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '1.0.0'
+      - name: Start isolated API and MySQL
+        run: docker compose up --build -d
+      - name: Check readiness and Swagger assets
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS http://127.0.0.1:3000/docs | grep -F '/docs/assets/swagger-ui-bundle.js'
+          curl -fsS http://127.0.0.1:3000/docs/init.js | grep -F "url: '/openapi.json'"
+          curl -fsS http://127.0.0.1:3000/docs/assets/swagger-ui.css -o /tmp/swagger-ui.css
+          curl -fsS http://127.0.0.1:3000/docs/assets/swagger-ui-bundle.js -o /tmp/swagger-ui-bundle.js
+          test -s /tmp/swagger-ui.css
+          test -s /tmp/swagger-ui-bundle.js
+          curl -fsS http://127.0.0.1:3000/openapi.json | python -c 'import json,sys; assert json.load(sys.stdin)["openapi"] == "3.1.0"'
+      - name: Seed fictional catalog
+        run: |
+          python - <<'PY' | docker compose exec -T db mysql -uorderflow -p"$DB_PASSWORD" orderflow
+          for i in range(100):
+              print(f"INSERT INTO products (id, sku, name, price_cents, stock) VALUES (UUID(), 'CI-{i:03}', 'Sample product {i}', {100+i}, 50);")
+          PY
+          curl -fsS 'http://127.0.0.1:3000/api/products?limit=20' | python -c 'import json,sys; result=json.load(sys.stdin); assert result["meta"]["total"] == 100 and len(result["data"]) == 20'
+      - name: Run k6 catalog benchmark
+        run: |
+          k6 version
+          k6 run --summary-export k6-summary.json benchmarks/catalog.js
+      - name: Show measured summary
+        if: always()
+        run: |
+          if test -f k6-summary.json; then cat k6-summary.json; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-catalog-summary
+          path: k6-summary.json
+          if-no-files-found: warn
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down disposable stack
+        if: always()
+        run: docker compose down -v

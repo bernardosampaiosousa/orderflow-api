@@ -45,10 +45,17 @@ For a local Node.js setup, use Node 22+ and an existing MySQL database:
 
 ```bash
 npm ci
+npm run docs:install
 cp .env.example .env
 npm run db:migrate
 npm run dev
 ```
+
+## Operations
+
+The API exposes its OpenAPI 3.1 contract at http://localhost:3000/openapi.json. Explore the interactive Swagger UI at http://localhost:3000/docs. The pinned Swagger UI assets are installed locally by `npm run docs:install` (included in the Docker build), not loaded from a CDN. JWT authorization is kept in browser memory only. Each HTTP response includes a server-generated `X-Request-Id`; JSON access logs contain the same ID, method, status and elapsed time, not query strings, headers or request bodies.
+
+`npm run db:migrate` records the SHA-256 of each numbered SQL file in `schema_migrations`, serializes concurrent runners with a MySQL advisory lock, and rejects edited, missing or out-of-order migrations. Existing installations replay the idempotent `001_init.sql` once to establish the baseline; this does not verify every existing column. Never edit an applied migration. MySQL DDL is not transactional: future migration scripts must be restart-safe and reviewed against a backup before deployment.
 
 ## API routes
 
@@ -144,8 +151,12 @@ TEST_MYSQL_URL=mysql://orderflow:your-password@127.0.0.1:3306/orderflow_test npm
 
 Only run the integration suite against a disposable database whose name ends in `_test`; it clears test tables.
 
+## Local load smoke test
+
+With the local API running and k6 installed, run `k6 run benchmarks/catalog.js`. This bounded, read-only test targets health and catalog reads on localhost; thresholds are goals, not benchmark results. It does not measure concurrent checkout throughput. GitHub Actions starts an isolated Compose stack, seeds 100 fictional catalog products, checks the Swagger UI assets, and runs the same 20-second, five-user test. The summary JSON is saved as a workflow artifact.
+
 ## Current limits
 
-This is a portfolio API, not an e-commerce system you should deploy as-is. It has no payment flow, inventory reservations, versioned database migration tracking, or distributed rate limiting. My next priorities would be structured request logging and versioned migrations.
+This is a portfolio API, not an e-commerce system you should deploy as-is. It has no payment flow, inventory reservations, or distributed rate limiting. My next priorities would be checkout load testing and deployment-specific observability.
 
 Licensed under MIT.
