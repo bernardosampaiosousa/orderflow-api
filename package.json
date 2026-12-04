@@ -14,6 +14,7 @@
     "test": "vitest run --exclude 'tests/integration/**'",
     "test:integration": "vitest run tests/integration",
     "test:watch": "vitest",
+    "docs:install": "npm install --prefix .swagger-ui --no-save --package-lock=false --ignore-scripts --no-audit --no-fund swagger-ui-dist@5.33.0",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "check": "node --check scripts/migrate.mjs && npm run typecheck && npm test && npm run build"
   },
