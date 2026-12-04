@@ -24,6 +24,36 @@ function fakeDatabase(): Pool {
 }
 
 describe('HTTP API', () => {
+  it('publishes the OpenAPI contract with checkout authentication and idempotency', async () => {
+    const res = await request(createApp(fakeDatabase(), SECRET)).get('/openapi.json');
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe('3.1.0');
+    const checkout = res.body.paths['/api/orders'].post;
+    expect(checkout.security).toEqual([{ bearerAuth: [] }]);
+    expect(checkout.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'Idempotency-Key', required: true }),
+    ]));
+    expect(Object.keys(res.body.paths)).toHaveLength(9);
+  });
+
+  it('correlates request logs without recording bodies, query strings or tokens', async () => {
+    const write = vi.fn();
+    const app = createApp(fakeDatabase(), SECRET, write);
+    const res = await request(app).post('/api/auth/login?private=hidden-query')
+      .set('Authorization', 'Bearer hidden-token')
+      .send({ email: 'private@example.com', password: 'hidden-password', unexpected: true });
+    expect(res.status).toBe(400);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: res.headers['x-request-id'], method: 'POST', status: 401, aborted: false,
+      durationMs: expect.any(Number),
+    }));
+    const log = JSON.stringify(write.mock.calls);
+    for (const secret of ['hidden-query', 'hidden-token', 'hidden-password', 'private@example.com']) {
+      expect(log).not.toContain(secret);
+    }
+  });
+
   it('returns an operational health response', async () => {
     const res = await request(createApp(fakeDatabase(), SECRET)).get('/health');
     expect(res.status).toBe(200);
