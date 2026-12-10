@@ -118,7 +118,7 @@ The API locks the requested product rows with `SELECT ... FOR UPDATE`. It then c
 
 Cancellation locks the order, restores stock once, and changes its status to `CANCELLED`. Repeating a cancellation returns a conflict instead of incrementing inventory again.
 
-Idempotency keys are stored with a hash of the requested items and the original response in the same transaction. Two simultaneous requests with the same key cannot both create an order: the second waits for the first transaction and receives its saved result. Failed transactions release their keys so a subsequent retry can proceed.
+Idempotency keys are stored with a hash of the requested items and the original response in the same transaction. Concurrent requests with the same key cannot both create an order: an atomic upsert obtains an exclusive key lock, and later transactions receive the saved result. A plain duplicate-key insert followed by a locking read can deadlock when several retries compete to upgrade their locks; the upsert avoids that upgrade pattern. Failed transactions release their keys so a subsequent retry can proceed.
 
 The code for this lives in [`src/services/orders.ts`](src/services/orders.ts), with the rules for line prices in [`src/services/orderPolicy.ts`](src/services/orderPolicy.ts).
 
