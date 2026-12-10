@@ -11,3 +11,5 @@ coverage/
 
 .swagger-ui/
 k6-summary.json
+
+k6-checkout-summary.json

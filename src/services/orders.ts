@@ -17,10 +17,6 @@ function requestHash(items: RequestedItem[]): string {
   return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
 
-function isDuplicateKey(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ER_DUP_ENTRY';
-}
-
 // Shared transaction wrapper: no half-created order when a query fails.
 async function transaction<T>(db: Pool, action: (conn: PoolConnection) => Promise<T>): Promise<T> {
   const conn = await db.getConnection();
@@ -42,28 +38,27 @@ export async function createOrder(db: Pool, userId: string, items: RequestedItem
   return transaction(db, async conn => {
     if (idempotencyKey) {
       const fingerprint = requestHash(items);
-      try {
-        // Claim the key before locking stock. Concurrent retries wait on this unique row.
-        await conn.execute(
-          'INSERT INTO checkout_requests (user_id, idempotency_key, request_hash) VALUES (?, ?, ?)',
-          [userId, idempotencyKey, fingerprint],
-        );
-      } catch (error) {
-        if (!isDuplicateKey(error)) throw error;
-        const [existing] = await conn.execute<RowDataPacket[]>(
-          `SELECT request_hash AS requestHash, CAST(response_json AS CHAR) AS responseJson
-           FROM checkout_requests WHERE user_id = ? AND idempotency_key = ? FOR UPDATE`,
-          [userId, idempotencyKey],
-        );
-        if (!existing[0]) throw error;
-        if (existing[0].requestHash !== fingerprint) {
-          throw new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency key was already used for a different order');
-        }
-        if (typeof existing[0].responseJson !== 'string') {
-          throw new HttpError(409, 'IDEMPOTENCY_INCOMPLETE', 'Previous checkout is not ready to replay');
-        }
-        return JSON.parse(existing[0].responseJson) as CreatedOrder;
+      // An upsert takes an exclusive lock on an existing key. A failed plain
+      // INSERT followed by FOR UPDATE can deadlock when several retries upgrade shared locks.
+      await conn.execute(
+        `INSERT INTO checkout_requests (user_id, idempotency_key, request_hash) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE idempotency_key = checkout_requests.idempotency_key`,
+        [userId, idempotencyKey, fingerprint],
+      );
+      const [existing] = await conn.execute<RowDataPacket[]>(
+        `SELECT request_hash AS requestHash, CAST(response_json AS CHAR) AS responseJson
+         FROM checkout_requests WHERE user_id = ? AND idempotency_key = ? FOR UPDATE`,
+        [userId, idempotencyKey],
+      );
+      const claimed = existing[0];
+      if (!claimed) throw new Error('Unable to claim checkout key');
+      if (claimed.requestHash !== fingerprint) {
+        throw new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency key was already used for a different order');
       }
+      if (typeof claimed.responseJson === 'string') {
+        return JSON.parse(claimed.responseJson) as CreatedOrder;
+      }
+      // A null response belongs to the new claim: key and response commit together.
     }
 
     const sortedIds = items.map(item => item.productId).sort();

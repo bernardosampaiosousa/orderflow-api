@@ -99,12 +99,11 @@ describe('checkout with MySQL', () => {
 
   it('returns one order when the same checkout is retried concurrently', async () => {
     const items = [{ productId, quantity: 1 }];
-    const [first, replay] = await Promise.all([
+    const responses = await Promise.all(Array.from({ length: 10 }, () =>
       createOrder(db, userId, items, 'checkout-retry-001'),
-      createOrder(db, userId, items, 'checkout-retry-001'),
-    ]);
-
-    expect(replay).toEqual(first);
+    ));
+    expect(responses).toHaveLength(10);
+    for (const replay of responses) expect(replay).toEqual(responses[0]);
     const [stock] = await db.execute<RowDataPacket[]>('SELECT stock FROM products WHERE id = ?', [productId]);
     const [orders] = await db.query<RowDataPacket[]>('SELECT COUNT(*) AS count FROM orders');
     const [requests] = await db.query<RowDataPacket[]>('SELECT COUNT(*) AS count FROM checkout_requests');

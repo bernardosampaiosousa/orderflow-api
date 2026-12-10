@@ -80,6 +80,21 @@ jobs:
         run: |
           k6 version
           k6 run --summary-export k6-summary.json benchmarks/catalog.js
+      - name: Run k6 checkout contention benchmark
+        run: |
+          docker compose exec -T db mysql -uorderflow -p"$DB_PASSWORD" orderflow < benchmarks/checkout-seed.sql
+          DISPOSABLE_CHECKOUT=yes k6 run --summary-export k6-checkout-summary.json benchmarks/checkout.js
+      - name: Verify checkout database invariants
+        run: |
+          actual=$(docker compose exec -T db mysql -N -B -uorderflow -p"$DB_PASSWORD" orderflow < benchmarks/checkout-verify.sql)
+          printf 'stock, replay stock, orders, keys, stock units, replay units: %s\n' "$actual"
+          test "$actual" = "0,4,5,5,4,1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-checkout-summary
+          path: k6-checkout-summary.json
+          if-no-files-found: warn
       - name: Show measured summary
         if: always()
         run: |
