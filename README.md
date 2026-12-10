@@ -155,8 +155,27 @@ Only run the integration suite against a disposable database whose name ends in 
 
 With the local API running and k6 installed, run `k6 run benchmarks/catalog.js`. This bounded, read-only test targets health and catalog reads on localhost; thresholds are goals, not benchmark results. It does not measure concurrent checkout throughput. GitHub Actions starts an isolated Compose stack, seeds 100 fictional catalog products, checks the Swagger UI assets, and runs the same 20-second, five-user test. The summary JSON is saved as a workflow artifact.
 
+### Concurrent checkout benchmark
+
+GitHub Actions also runs a separate bounded write workload in the disposable Compose database. It creates a fresh customer and submits two bursts of ten parallel HTTP requests:
+
+- Ten distinct checkout keys compete for four units; exactly four orders must succeed and six must return `INSUFFICIENT_STOCK`.
+- Ten requests share one checkout key; every response must reference the same order, and inventory must decrease only once.
+
+The script verifies stock and order history over HTTP. CI additionally checks MySQL directly for five orders, five committed replay keys, and the exact quantities sold. Expected stock conflicts are not transport failures. Each burst has a p95 latency target of 3 seconds; the resulting JSON artifact records measurements, not a production throughput claim.
+
+To reproduce on a **new, disposable** local Compose stack only (never use an existing or shared database), set the local Compose credentials, start the stack, then run:
+
+```bash
+docker compose exec -T db mysql -uorderflow -p"$DB_PASSWORD" orderflow < benchmarks/checkout-seed.sql
+DISPOSABLE_CHECKOUT=yes k6 run --summary-export k6-checkout-summary.json benchmarks/checkout.js
+docker compose exec -T db mysql -N -B -uorderflow -p"$DB_PASSWORD" orderflow < benchmarks/checkout-verify.sql
+```
+
+Export the disposable database password as `DB_PASSWORD` in your shell first. The final query must return `0,4,5,5,4,1`. The fixtures and fixed customer are deliberately single-use. The test writes data and does not clean existing databases. CI destroys its isolated stack after the run.
+
 ## Current limits
 
-This is a portfolio API, not an e-commerce system you should deploy as-is. It has no payment flow, inventory reservations, or distributed rate limiting. My next priorities would be checkout load testing and deployment-specific observability.
+This is a portfolio API, not an e-commerce system you should deploy as-is. It has no payment flow, inventory reservations, or distributed rate limiting. My next priorities would be longer, varied checkout workloads and deployment-specific observability.
 
 Licensed under MIT.
