@@ -43,14 +43,18 @@ const errors = {
   '403': error('Not authorized'), '404': error('Resource not found'),
   '409': error('Conflict'), '500': error('Internal server error'),
 };
+const rateLimited = {
+  ...error('Too many authentication requests'),
+  headers: { 'Retry-After': { schema: { type: 'integer', minimum: 1 } } },
+};
 const secured = [{ bearerAuth: [] }];
 const pathId = { name: 'id', in: 'path', required: true, schema: id };
 const pagination = [
   { name: 'page', in: 'query', schema: { ...integer(1, 100_000), default: 1 } },
   { name: 'limit', in: 'query', schema: { ...integer(1, 100), default: 20 } },
 ];
-const operation = (summary: string, options: Record<string, unknown> = {}, status = '200') => ({
-  summary, ...options, responses: { [status]: status === '201' ? created : data, ...errors },
+const operation = (summary: string, options: Record<string, unknown> = {}, status = '200', extraResponses = {}) => ({
+  summary, ...options, responses: { [status]: status === '201' ? created : data, ...errors, ...extraResponses },
 });
 
 export const openApi = {
@@ -62,10 +66,10 @@ export const openApi = {
     '/health': { get: operation('Check database availability') },
     '/api/auth/register': { post: operation('Register a customer', {
       requestBody: body(object({ name: text(2, 120), email, password: text(12, 128) }, ['name', 'email', 'password'])),
-    }, '201') },
+    }, '201', { '429': rateLimited }) },
     '/api/auth/login': { post: operation('Sign in', {
-      requestBody: body(object({ email, password: text(1) }, ['email', 'password'])),
-    }) },
+      requestBody: body(object({ email, password: text(1, 128) }, ['email', 'password'])),
+    }, '200', { '429': rateLimited }) },
     '/api/auth/me': { get: operation('Get current account', { security: secured }) },
     '/api/products': {
       get: operation('List active products', { parameters: pagination }),

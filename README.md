@@ -74,6 +74,7 @@ The API exposes its OpenAPI 3.1 contract at http://localhost:3000/openapi.json. 
 | `POST` | `/api/orders/:id/cancel` | Owner (or admin) |
 
 All requests and responses use JSON. Authenticated routes expect `Authorization: Bearer <token>`.
+Login and registration each allow eight requests with parsed bodies per client IP in a fixed one-minute window. Excess requests return HTTP 429 with `Retry-After` in seconds. The counters are process-local and bounded in memory; they reset on restart and do not coordinate across replicas. Forwarded IP headers are not trusted by default. A deployment behind a proxy must configure trusted proxy hops and use a shared limiter or gateway; this simple limit does not stop distributed credential attacks.
 `POST /api/orders` also **requires** an `Idempotency-Key` header (8–128 letters, numbers, hyphens or underscores).
 Generate a new key for each intended purchase and reuse that key with the **same items and quantities** if the request times out. Retrying returns the original order (HTTP 201); using the same key with different items returns HTTP 409.
 

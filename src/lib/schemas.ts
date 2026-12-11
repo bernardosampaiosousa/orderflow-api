@@ -11,7 +11,7 @@ export const registration = z.strictObject({
 });
 export const login = z.strictObject({
   email: z.email().transform(value => value.toLowerCase()),
-  password: z.string().min(1),
+  password: z.string().min(1).max(128),
 });
 export const newProduct = z.strictObject({
   sku: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9_-]+$/),
