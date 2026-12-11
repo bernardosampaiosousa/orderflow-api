@@ -6,13 +6,14 @@ import { hashPassword, verifyPassword } from '../lib/password.js';
 import { issueToken } from '../lib/token.js';
 import { HttpError } from '../lib/errors.js';
 import { authenticate, getUser } from '../middleware/auth.js';
+import { authRateLimit } from '../middleware/authRateLimit.js';
 
 // Keeps registration, login, and current-user endpoints in one router.
 export function authRoutes(db: Pool, secret: string): Router {
   const router = Router();
 
   // New accounts always start as customers; role escalation stays outside registration.
-  router.post('/register', async (req, res) => {
+  router.post('/register', authRateLimit(), async (req, res) => {
     const input = registration.parse(req.body);
     const id = randomUUID();
     const hash = await hashPassword(input.password);
@@ -25,7 +26,7 @@ export function authRoutes(db: Pool, secret: string): Router {
   });
 
   // Signs a fresh token only after the saved password hash matches.
-  router.post('/login', async (req, res) => {
+  router.post('/login', authRateLimit(), async (req, res) => {
     const input = login.parse(req.body);
     const [rows] = await db.execute<RowDataPacket[]>(
       'SELECT id, name, email, password_hash, role FROM users WHERE email = ?', [input.email],
